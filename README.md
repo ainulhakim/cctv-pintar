@@ -64,6 +64,9 @@ cloudflared tunnel cctv-pintar → https://cctv.ainulhakim.com
 
 Panduan operasional lengkap: [`docs/OPERASIONAL.md`](docs/OPERASIONAL.md)
 
+Memasang di server sendiri: [`docs/PASANG.md`](docs/PASANG.md) — atau langsung wizard
+otomatis interaktif: `sudo bash scripts/wizard_deploy.sh` (uji coba tanpa perubahan: `DRY_RUN=1`).
+
 ## Catatan MediaMTX (penting untuk proxy)
 
 - Playlist pertama dibalas **302 ke `<url>?cookieCheck=1`**. Kalau proxy meneruskan cookie
