@@ -118,6 +118,17 @@ async def stream_proxy(
     _wajib_terbuka(db, request, kamera, user, audit.ACTION_STREAM_DENIED)
 
     query = request.url.query
+    # Buang parameter LL-HLS (`_HLS_msn`, `_HLS_part`, `_HLS_skip`). Server ini
+    # memakai HLS standar (segmen mpegts), yang tidak mengenal blocking reload.
+    # Kalau parameter itu diteruskan, MediaMTX/manifest bisa membalas tidak
+    # konsisten dan player lama (masih mode low-latency) melihat 404/acak.
+    if query:
+        pasangan = [
+            p
+            for p in query.split("&")
+            if p and not p.split("=", 1)[0].lower().startswith("_hls_")
+        ]
+        query = "&".join(pasangan)
     upstream_path = f"/{kamera.stream_key}/{path}" + (f"?{query}" if query else "")
 
     try:

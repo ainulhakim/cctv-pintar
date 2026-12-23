@@ -152,9 +152,38 @@
     video.poster = el.dataset.snapshot + "?t=" + Date.now();
 
     if (window.Hls && window.Hls.isSupported()) {
-      const hls = new window.Hls({ lowLatencyMode: true, liveSyncDurationCount: 2 });
+      /* Kamera Tapo punya GOP ~2 detik, jadi MediaMTX memotong segmen 2 detik.
+         lowLatencyMode HARUS mati: server tidak memakai LL-HLS (bagian/part),
+         dan mode LL dengan liveSyncDurationCount:2 membuat buffer hanya ~4
+         detik sehingga sedikit jitter langsung underrun dan player dihancurkan
+         (gejala: gambar putus-putus). Buffer dibuat lebih lega + ada pemulihan
+         bertahap, bukan langsung lepas pemutar. */
+      const hls = new window.Hls({
+        lowLatencyMode: false,
+        liveSyncDurationCount: 3,
+        maxBufferLength: 20,
+        maxMaxBufferLength: 40,
+        backBufferLength: 10,
+        manifestLoadingMaxRetry: 8,
+        manifestLoadingRetryDelay: 1000,
+        levelLoadingMaxRetry: 8,
+        fragLoadingMaxRetry: 10,
+        fragLoadingRetryDelay: 1000,
+        fragLoadingMaxRetryTimeout: 20000
+      });
+      let pulih = 0;
       hls.on(window.Hls.Events.ERROR, function (_evt, data) {
-        if (data && data.fatal) { lepasPemutar(slug); }
+        if (!data || !data.fatal) return;
+        if (pulih >= 6) {            /* menyerah setelah 6 percobaan */
+          lepasPemutar(slug);
+          return;
+        }
+        pulih += 1;
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+          try { hls.recoverMediaError(); return; } catch (e) { /* lanjut */ }
+        }
+        /* NETWORK_ERROR / lainnya: mulai ulang pemuatan tanpa membongkar DOM */
+        try { hls.startLoad(); } catch (e) { lepasPemutar(slug); }
       });
       hls.loadSource(src);
       hls.attachMedia(video);

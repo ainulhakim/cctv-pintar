@@ -238,3 +238,52 @@ Catatan: kuota 30 GB hanya menampung sekitar **2 hari** rekaman 3 kamera (laju t
 ±14 GB/hari, didominasi kamera selatan ±10 GB/hari). Untuk arsip lebih panjang: perkecil
 bitrate sub-stream kamera selatan, kurangi jumlah kamera, atau tambah disk eksternal.
 
+## 10. Kamera kantor lewat MacBook (`cam121`, 192.168.1.21)
+
+Kamera kantor tidak sejaringan dengan server rumah, jadi dialirkan lewat MacBook.
+
+```
+kamera 192.168.1.21 ──RTSP/UDP──► ffmpeg MacBook ──ssh -L 28556──► rumah:8554/cam121
+```
+
+**Fakta kamera** (hasil ONVIF + ffprobe, jangan diubah tanpa uji ulang):
+
+| Item | Nilai |
+|---|---|
+| ONVIF | `http://192.168.1.21:5000/onvif/device_service` (tanpa auth) |
+| Kredensial | user `admin`, password `cam12345678` |
+| URI resmi | `/onvif1` = **1280×720 H.264 15 fps** (±323 kbps), `/onvif2` = 640×360 **tidak mengirim media** |
+| Transport | **UDP wajib** untuk menarik stream; TCP dijawab `Nonmatching transport in server reply` |
+| Realm RTSP | `HIipCamera` (keluarga Hikvision), Digest auth |
+| Serial | `0000000`, firmware `33.00.25` (OEM) |
+
+**Komponen di MacBook** (`~/cctv-relay/`):
+
+- `cam121.sh` — penjaga relay: tunnel `ssh -L 28556:127.0.0.1:8554` + ffmpeg
+  (`-rtsp_transport udp -buffer_size 8388608 -max_delay 2000000`, push `-c copy -f rtsp -rtsp_transport tcp`).
+  ffmpeg baru dijalankan setelah port tunnel benar-benar LISTEN.
+- Dijalankan dalam `screen -dmS relay121` (bukan launchd, lihat di bawah).
+- `~/cctv-relay/cam121.log`, `cam121.err.log` untuk diagnosa.
+
+**Jebakan penting — jangan pakai launchd:** proses yang dijalankan launchd agent **tidak**
+mendapat izin *Local Network* macOS, sehingga ffmpeg gagal `No route to host` ke 192.168.1.21
+padahal dari sesi SSH berhasil. Karena itu relay dijalankan dari sesi SSH (`screen`) dan
+diawasi **cron di Hermes** tiap 5 menit:
+`~/.hermes/profiles/ali/scripts/watch_relay_cam121.sh` (menghidupkan ulang bila sesi/proses hilang).
+
+**Sisi rumah:**
+
+- Path MediaMTX `cam121` (`rtspTransport: tcp`) di `/opt/mediamtx/mediamtx.yml`.
+- `readTimeout`/`writeTimeout` global dinaikkan ke **60s** — default 10s membuat MediaMTX
+  menutup sesi publish saat jitter UDP kamera, sehingga kamera tampak offline sesaat.
+- Entri DB `cameras` slug `cam121` + `access_policies` mode `public` 24/7.
+
+Akses: `https://cctv.ainulhakim.com` (login admin) atau viewer publik; HLS lewat
+`/stream/cam121/video1_stream.m3u8`, snapshot `/api/snapshot/cam121`.
+
+Kamera ini **belum** masuk rekaman kuota (bitrate ±323 kbps ≈ 3,4 GB/hari). Untuk
+mengaktifkan: `sudo systemctl enable --now cctv-record@cam121` setelah membuat
+`/etc/cctv-record/cam121.env` berisi
+`CAM_URL=rtsp://127.0.0.1:8554/cam121` (rekam dari MediaMTX, bukan langsung ke kamera).
+
+

@@ -36,15 +36,24 @@ esac
 TUJUAN="${OUT_DIR}/${CAM_NAME}"
 mkdir -p "$TUJUAN"
 
-# Kompatibilitas ffmpeg: opsi timeout socket RTSP berbeda antar versi.
-#   ffmpeg 4.x (Debian 11) -> -stimeout (mikrodetik)
-#   ffmpeg 5.x+            -> -rw_timeout (mikrodetik); -stimeout sudah dihapus
-FFMAJOR=$(ffmpeg -hide_banner -version 2>/dev/null | head -1 | sed -n 's/.*version n\?\([0-9]\+\)\..*/\1/p')
-FFMAJOR="${FFMAJOR:-4}"
-if [[ "$FFMAJOR" -ge 5 ]] && ffmpeg -hide_banner -h demuxer=rtsp 2>/dev/null | grep -q -- "-rw_timeout"; then
+# Kompatibilitas ffmpeg: nama opsi timeout socket RTSP berbeda antar versi.
+#   ffmpeg 4.x            -> -stimeout (mikrodetik)
+#   ffmpeg 5.x/6.x/7.x    -> -timeout  (mikrodetik, opsi demuxer rtsp)
+#   sebagian build        -> -rw_timeout (opsi AVIO, tidak selalu terdaftar
+#                            pada `-h demuxer=rtsp`)
+# Deteksi dilakukan lewat kapabilitas, bukan nomor versi: ffmpeg 6 di Ubuntu
+# 24.04 TIDAK punya -rw_timeout dan -stimeout sudah dihapus, sehingga cek
+# berbasis versi (lama) selalu jatuh ke opsi yang salah.
+RTSP_HELP=$(ffmpeg -hide_banner -h demuxer=rtsp 2>/dev/null || true)
+if grep -qE '^[[:space:]]*-timeout[[:space:]]' <<<"$RTSP_HELP"; then
+  TIMEOUT_OPT=(-timeout 15000000)
+elif grep -qE '^[[:space:]]*-rw_timeout[[:space:]]' <<<"$RTSP_HELP"; then
   TIMEOUT_OPT=(-rw_timeout 15000000)
-else
+elif grep -qE '^[[:space:]]*-stimeout[[:space:]]' <<<"$RTSP_HELP"; then
   TIMEOUT_OPT=(-stimeout 15000000)
+else
+  TIMEOUT_OPT=()
+  echo "!! peringatan: tidak ada opsi timeout RTSP yang dikenal; lanjut tanpa timeout" >&2
 fi
 
 echo ">> recorder ${CAM_NAME}: ${CAM_URL} -> ${TUJUAN} (segmen ${SEGMENT_SECONDS}s ${SEG_FMT}, timeout ${TIMEOUT_OPT[*]})"
